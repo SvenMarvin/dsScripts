@@ -80,7 +80,8 @@
         btnToClick.click();
       }
 
-      await new Promise(r => setTimeout(r, state.delay));
+      // Zufällig zwischen Delay und Delay + 60 %, z. B. 500 → 500–800 ms
+      await new Promise(r => setTimeout(r, state.delay + Math.random() * state.delay * 0.6));
     }
   }
 
@@ -166,7 +167,7 @@
     toggleBtn.onclick = () => (state.enabled ? stop() : start());
     box.appendChild(toggleBtn);
 
-    box.appendChild(label('Delay (ms)'));
+    box.appendChild(label('Delay (ms, +0–60 % Zufall)'));
     box.appendChild(numberInput(state.delay, v => {
       state.delay = v;
       saveState();

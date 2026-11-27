@@ -85,8 +85,19 @@
     }
   }
 
+  // Reload nach Reload-Wert + 0–33 % Zufall (z. B. 15 min → 15–20 min).
+  // Nach dem Neuladen klickt start() sofort, ein eigener Klick-Takt ist daher nicht nötig.
+  function scheduleReload() {
+    const wait = state.reload + Math.random() * state.reload / 3;
+    reloadTimer = setTimeout(() => {
+      if (!state.enabled) return;
+      const ok = guardAction ? guardAction(() => location.reload()) : (location.reload(), true);
+      if (!ok) scheduleReload(); // Bot-Schutz aktiv → später erneut versuchen
+    }, wait);
+  }
+
   function start() {
-    if (clickTimer) return;
+    if (reloadTimer) return;
 
     state.enabled = true;
     saveState();
@@ -95,22 +106,7 @@
     // Initial run
     clickAll();
 
-    // Click cycle
-    clickTimer = setInterval(() => {
-      if (!state.enabled) return;
-      clickAll();
-    }, state.reload);
-
-    // Reload cycle
-    reloadTimer = setInterval(() => {
-      if (!state.enabled) return;
-
-      if (guardAction) {
-        guardAction(() => location.reload());
-      } else {
-        location.reload();
-      }
-    }, state.reload);
+    scheduleReload();
   }
 
   function stop() {
@@ -119,7 +115,7 @@
     updateToggle();
 
     clearInterval(clickTimer);
-    clearInterval(reloadTimer);
+    clearTimeout(reloadTimer);
     clickTimer = null;
     reloadTimer = null;
   }
@@ -173,7 +169,7 @@
       saveState();
     }));
 
-    box.appendChild(label('Reload (ms)'));
+    box.appendChild(label('Reload (ms, +0–33 % Zufall)'));
     box.appendChild(numberInput(state.reload, v => {
       state.reload = v;
       saveState();

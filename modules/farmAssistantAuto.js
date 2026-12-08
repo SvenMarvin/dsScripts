@@ -53,38 +53,65 @@
     return true;
   }
 
-  // Entfernung selbst aus den Koordinaten berechnen (unabhängig vom Spalten-Layout)
-  function homeCoords() {
-    try {
-      const gd = window.game_data || (window.TribalWars && window.TribalWars.getGameData && window.TribalWars.getGameData());
-      const x = Number(gd && gd.village && gd.village.x);
-      const y = Number(gd && gd.village && gd.village.y);
-      if (Number.isFinite(x) && Number.isFinite(y) && (x || y)) return { x, y };
-    } catch (_) {}
-    return null;
+  // Entfernung pro Zeile ermitteln. 1) Spalte "Entfernung" (Kopfzeile nutzt ein Bild mit
+  // data-title, daher Attribute prüfen), 2) Fallback: aus Koordinaten berechnen.
+  function findDistanceCol() {
+    const table = document.getElementById('plunder_list');
+    if (!table) return -1;
+    const headRow = [...table.querySelectorAll('tr')].find(tr => tr.querySelector('th'));
+    if (!headRow) return -1;
+    return [...headRow.cells].findIndex(c => {
+      const titles = [...c.querySelectorAll('[data-title],[title],[alt]')]
+        .map(e => (e.getAttribute('data-title') || '') + ' ' + (e.getAttribute('title') || '') + ' ' + (e.getAttribute('alt') || ''))
+        .join(' ');
+      return /entfernung/i.test((c.textContent || '') + ' ' + titles);
+    });
   }
 
-  function rowDistance(row, home) {
+  function homeCoords() {
+    const tries = [
+      () => (typeof game_data !== 'undefined' ? game_data : null),
+      () => (typeof unsafeWindow !== 'undefined' ? unsafeWindow.game_data : null),
+      () => window.game_data,
+    ];
+    for (const t of tries) {
+      try {
+        const gd = t();
+        const x = Number(gd && gd.village && gd.village.x);
+        const y = Number(gd && gd.village && gd.village.y);
+        if (x > 0 && y > 0) return { x, y };
+      } catch (_) {}
+    }
+    // Fallback: Koordinaten aus der Dorfanzeige oben auf der Seite
+    const m = (document.querySelector('#menu_row2') || document.body).textContent.match(/\((\d{1,3})\|(\d{1,3})\)/);
+    return m ? { x: Number(m[1]), y: Number(m[2]) } : null;
+  }
+
+  function rowDistance(row, col, home) {
+    if (col >= 0 && row.cells[col]) {
+      const v = parseFloat((row.cells[col].textContent || '').trim().replace(',', '.'));
+      if (Number.isFinite(v)) return v;
+    }
     if (!home) return NaN;
     const m = (row.textContent || '').match(/(\d{1,3})\|(\d{1,3})/);
     if (!m) return NaN;
-    const dx = Number(m[1]) - home.x;
-    const dy = Number(m[2]) - home.y;
-    return Math.sqrt(dx * dx + dy * dy);
+    return Math.hypot(Number(m[1]) - home.x, Number(m[2]) - home.y);
   }
 
   async function clickAll() {
     const rows = [...document.querySelectorAll('#plunder_list tr[id^="village_"]')];
+    const distCol = state.maxDist > 0 ? findDistanceCol() : -1;
     const home = state.maxDist > 0 ? homeCoords() : null;
-    if (state.maxDist > 0 && !home) console.warn('[AMFarm] Eigene Dorfkoordinaten nicht gefunden – Max. Entfernung wird ignoriert.');
+    console.info('[AMFarm] Max. Entfernung:', state.maxDist || 'aus', '| Spalte:', distCol, '| Dorf:', home);
+    if (state.maxDist > 0 && distCol < 0 && !home) console.warn('[AMFarm] Entfernung nicht ermittelbar – Max. Entfernung wird ignoriert.');
     let skipped = 0;
 
     for (const row of rows) {
       if (!state.enabled) return;
 
       // Ziele weiter als die Max. Entfernung überspringen
-      if (home) {
-        const dist = rowDistance(row, home);
+      if (state.maxDist > 0) {
+        const dist = rowDistance(row, distCol, home);
         if (Number.isFinite(dist) && dist > state.maxDist) { skipped++; continue; }
       }
 

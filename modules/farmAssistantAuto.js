@@ -53,32 +53,39 @@
     return true;
   }
 
-  // Spalte "Entfernung" im Farm-Assistenten finden (Index in der Kopfzeile)
-  function findDistanceCol() {
-    const table = document.getElementById('plunder_list');
-    if (!table) return -1;
-    const headRow = [...table.querySelectorAll('tr')].find(tr => tr.querySelector('th'));
-    if (!headRow) return -1;
-    return [...headRow.cells].findIndex(c => /entfernung/i.test(c.textContent || ''));
+  // Entfernung selbst aus den Koordinaten berechnen (unabhängig vom Spalten-Layout)
+  function homeCoords() {
+    try {
+      const gd = window.game_data || (window.TribalWars && window.TribalWars.getGameData && window.TribalWars.getGameData());
+      const x = Number(gd && gd.village && gd.village.x);
+      const y = Number(gd && gd.village && gd.village.y);
+      if (Number.isFinite(x) && Number.isFinite(y) && (x || y)) return { x, y };
+    } catch (_) {}
+    return null;
   }
 
-  function rowDistance(row, col) {
-    if (col < 0 || !row.cells[col]) return NaN;
-    return parseFloat((row.cells[col].textContent || '').trim().replace(',', '.'));
+  function rowDistance(row, home) {
+    if (!home) return NaN;
+    const m = (row.textContent || '').match(/(\d{1,3})\|(\d{1,3})/);
+    if (!m) return NaN;
+    const dx = Number(m[1]) - home.x;
+    const dy = Number(m[2]) - home.y;
+    return Math.sqrt(dx * dx + dy * dy);
   }
 
   async function clickAll() {
     const rows = [...document.querySelectorAll('#plunder_list tr[id^="village_"]')];
-    const distCol = state.maxDist > 0 ? findDistanceCol() : -1;
-    if (state.maxDist > 0 && distCol < 0) console.warn('[AMFarm] Spalte "Entfernung" nicht gefunden – Max. Entfernung wird ignoriert.');
+    const home = state.maxDist > 0 ? homeCoords() : null;
+    if (state.maxDist > 0 && !home) console.warn('[AMFarm] Eigene Dorfkoordinaten nicht gefunden – Max. Entfernung wird ignoriert.');
+    let skipped = 0;
 
     for (const row of rows) {
       if (!state.enabled) return;
 
       // Ziele weiter als die Max. Entfernung überspringen
-      if (distCol >= 0) {
-        const d = rowDistance(row, distCol);
-        if (Number.isFinite(d) && d > state.maxDist) continue;
+      if (home) {
+        const dist = rowDistance(row, home);
+        if (Number.isFinite(dist) && dist > state.maxDist) { skipped++; continue; }
       }
 
       const preferredClass = state.button === 'a' ? 'farm_icon_a' : 'farm_icon_b';
@@ -107,6 +114,7 @@
       // Zufällig zwischen Delay und Delay + 60 %, z. B. 500 → 500–800 ms
       await new Promise(r => setTimeout(r, state.delay + Math.random() * state.delay * 0.6));
     }
+    if (skipped) console.info('[AMFarm] ' + skipped + ' Ziele über ' + state.maxDist + ' Felder übersprungen.');
   }
 
   // Reload nach Reload-Wert + 0–33 % Zufall (z. B. 15 min → 15–20 min).

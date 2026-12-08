@@ -543,6 +543,15 @@
       }
 
       const optionIds = Array.from(new Set(cells.map(c => c.optionId))).sort((a, b) => a - b);
+      // Mindestmenge pro Raubzug: nur so viele Stufen nutzen, wie mit je >= 10 Einheiten möglich.
+      // Die kleinsten Stufen fallen zuerst weg. Zu wenig Truppen -> Dorf überspringen statt hängen.
+      const MIN_UNITS = 10;
+      const maxSlots = Math.floor(totalUnits / MIN_UNITS);
+      if (maxSlots < 1) {
+        logDebug('[DSMassScavenger] Dorf', village.village_id, 'hat weniger als', MIN_UNITS, 'Einheiten → übersprungen.');
+        continue;
+      }
+      if (optionIds.length > maxSlots) optionIds.splice(0, optionIds.length - maxSlots);
       const ratioByOption = {};
       optionIds.forEach(id => { ratioByOption[id] = getOptionRatio(cfg, id); });
 
@@ -567,7 +576,7 @@
       cells.forEach(cellObj => {
         const perUnit = perOptionUnit[cellObj.optionId] || {};
         const totalForCell = enabledUnits.reduce((s, u) => s + (perUnit[u] || 0), 0);
-        if (totalForCell <= 0) return;
+        if (totalForCell < MIN_UNITS) return; // Spiel lehnt Raubzüge unter 10 Einheiten ab
         const perUnitAll = normalizePerUnit(perUnit, enabledUnits, inputUnits);
         const key = buildTemplateKey(perUnitAll, inputUnits);
 

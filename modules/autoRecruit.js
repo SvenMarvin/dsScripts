@@ -25,6 +25,51 @@
   let recruitDelaySeconds = parseInt(localStorage.getItem('recruitDelaySeconds'), 10);
   if (!Number.isFinite(recruitDelaySeconds) || recruitDelaySeconds < 1) recruitDelaySeconds = 5;
 
+  // Pro-Dorf-Werte: { Feldname: Wert } aller Eingabefelder der Massenrekrutierung.
+  // Gesetzt -> diese Werte werden eingetragen statt "Truppen einfügen" zu klicken.
+  const PER_VILLAGE_KEY = 'recruitPerVillageValues';
+  function loadPerVillage() {
+    try { return JSON.parse(localStorage.getItem(PER_VILLAGE_KEY) || 'null'); } catch { return null; }
+  }
+  function recruitForm() {
+    const btn = document.querySelector('input[type="submit"][value="Rekrutieren"]');
+    return btn ? btn.closest('form') : null;
+  }
+  function savePerVillage() {
+    const form = recruitForm();
+    if (!form) { alert('Massenrekrutierung-Formular nicht gefunden.'); return; }
+    const values = {};
+    form.querySelectorAll('input[type="text"][name], input[type="number"][name]').forEach(inp => {
+      const v = String(inp.value || '').trim();
+      if (v !== '' && v !== '0') values[inp.name] = v;
+    });
+    if (!Object.keys(values).length) { alert('Keine Werte eingetragen – erst pro Dorf Zahlen eintragen.'); return; }
+    localStorage.setItem(PER_VILLAGE_KEY, JSON.stringify(values));
+    alert('Pro-Dorf-Werte gespeichert (' + Object.keys(values).length + ' Felder).');
+    updatePerVillageLabel();
+  }
+  function clearPerVillage() {
+    localStorage.removeItem(PER_VILLAGE_KEY);
+    updatePerVillageLabel();
+  }
+  function applyPerVillage(values) {
+    const form = recruitForm();
+    if (!form) return false;
+    let n = 0;
+    form.querySelectorAll('input[type="text"][name], input[type="number"][name]').forEach(inp => {
+      inp.value = Object.prototype.hasOwnProperty.call(values, inp.name) ? values[inp.name] : '';
+      ['input', 'keyup', 'change'].forEach(ev => inp.dispatchEvent(new Event(ev, { bubbles: true })));
+      n++;
+    });
+    return n > 0;
+  }
+  let perVillageLabel = null;
+  function updatePerVillageLabel() {
+    if (!perVillageLabel) return;
+    const v = loadPerVillage();
+    perVillageLabel.textContent = v ? 'Pro Dorf: AN' : 'Pro Dorf: aus';
+  }
+
   let cancelRecruitLoop = null;   // canceller returned by gateInterval
   let cancelOneShotKick = null;   // canceller returned by gateTimeout
   let cancelReturnTmo = null;     // canceller for the "return" navigation
@@ -94,13 +139,34 @@
     container.appendChild(toggleButton);
     container.appendChild(delayLabel);
     container.appendChild(delayInput);
+
+    // Pro-Dorf-Werte: einmal pro Dorf Zahlen eintragen, dann "Dorf-Werte merken"
+    perVillageLabel = document.createElement('span');
+    const saveBtn = document.createElement('button');
+    saveBtn.textContent = 'Dorf-Werte merken';
+    saveBtn.addEventListener('click', e => { e.preventDefault(); savePerVillage(); });
+    const clearBtn = document.createElement('button');
+    clearBtn.textContent = 'löschen';
+    clearBtn.addEventListener('click', e => { e.preventDefault(); clearPerVillage(); });
+    container.appendChild(perVillageLabel);
+    container.appendChild(saveBtn);
+    container.appendChild(clearBtn);
+    updatePerVillageLabel();
     document.body.appendChild(container);
   }
 
   // ---- Core actions (all gated) --------------------------------------------
   async function clickRecruitButtons() {
+    // 0) Pro-Dorf-Werte gesetzt? Dann diese eintragen statt "Truppen einfügen"
+    const perVillage = loadPerVillage();
+    const fillButtons = perVillage
+      ? []
+      : Array.from(document.querySelectorAll('input[type="button"][value="Truppen einfügen"]'));
+    if (perVillage) {
+      guardAction(() => applyPerVillage(perVillage));
+    }
+
     // 1) Fill rows: click all "Truppen einfügen" buttons (staggered & guarded)
-    const fillButtons = Array.from(document.querySelectorAll('input[type="button"][value="Truppen einfügen"]'));
     if (fillButtons.length) {
       for (let i = 0; i < fillButtons.length; i++) {
         const btn = fillButtons[i];
@@ -123,7 +189,7 @@
       }
       // Done
       console.log('[AutoRecruit] ✅ Rekrutierung ausgeführt.');
-    } else if (!fillButtons.length) {
+    } else if (!fillButtons.length && !perVillage) {
       console.log('[AutoRecruit] ⚠️ Keine Rekrutierungsfelder gefunden.');
     }
   }

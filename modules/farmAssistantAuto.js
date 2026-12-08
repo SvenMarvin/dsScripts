@@ -28,6 +28,7 @@
     reload: parseInt(localStorage.getItem('amfarm_reload'), 10) || 5000,
     button: localStorage.getItem('amfarm_button') || 'a', // a | b
     fallback: JSON.parse(localStorage.getItem('amfarm_fallback')) ?? true, // use other button if preferred cannot be clicked
+    maxDist: parseFloat(localStorage.getItem('amfarm_maxdist')) || 0, // 0 = keine Grenze
   };
 
   let clickTimer = null;
@@ -39,6 +40,7 @@
     localStorage.setItem('amfarm_reload', state.reload);
     localStorage.setItem('amfarm_button', state.button);
     localStorage.setItem('amfarm_fallback', JSON.stringify(state.fallback));
+    localStorage.setItem('amfarm_maxdist', state.maxDist);
   }
 
   /* -------------------- CORE -------------------- */
@@ -51,11 +53,33 @@
     return true;
   }
 
+  // Spalte "Entfernung" im Farm-Assistenten finden (Index in der Kopfzeile)
+  function findDistanceCol() {
+    const table = document.getElementById('plunder_list');
+    if (!table) return -1;
+    const headRow = [...table.querySelectorAll('tr')].find(tr => tr.querySelector('th'));
+    if (!headRow) return -1;
+    return [...headRow.cells].findIndex(c => /entfernung/i.test(c.textContent || ''));
+  }
+
+  function rowDistance(row, col) {
+    if (col < 0 || !row.cells[col]) return NaN;
+    return parseFloat((row.cells[col].textContent || '').trim().replace(',', '.'));
+  }
+
   async function clickAll() {
     const rows = [...document.querySelectorAll('#plunder_list tr[id^="village_"]')];
+    const distCol = state.maxDist > 0 ? findDistanceCol() : -1;
+    if (state.maxDist > 0 && distCol < 0) console.warn('[AMFarm] Spalte "Entfernung" nicht gefunden – Max. Entfernung wird ignoriert.');
 
     for (const row of rows) {
       if (!state.enabled) return;
+
+      // Ziele weiter als die Max. Entfernung überspringen
+      if (distCol >= 0) {
+        const d = rowDistance(row, distCol);
+        if (Number.isFinite(d) && d > state.maxDist) continue;
+      }
 
       const preferredClass = state.button === 'a' ? 'farm_icon_a' : 'farm_icon_b';
       const fallbackClass = state.button === 'a' ? 'farm_icon_b' : 'farm_icon_a';
@@ -172,6 +196,12 @@
     box.appendChild(label('Reload (ms, +0–33 % Zufall)'));
     box.appendChild(numberInput(state.reload, v => {
       state.reload = v;
+      saveState();
+    }));
+
+    box.appendChild(label('Max. Entfernung (Felder, 0 = aus)'));
+    box.appendChild(numberInput(state.maxDist, v => {
+      state.maxDist = v;
       saveState();
     }));
 

@@ -407,30 +407,76 @@ function clearTabCountdown() {
   document.title = "Stämme";
 }
 
+// Das Spiel lädt die Seite neu, sobald ein Countdown abläuft (Timing handleTimerEnd).
+// Für unseren Abschick-Countdown wird das abgeschaltet, sonst ist die Seite weg,
+// bevor auf "OK" geklickt werden kann.
+function patchTimerEndForSendTimer() {
+  try {
+    const T = Timing && Timing.tickHandlers && Timing.tickHandlers.timers;
+    if (!T || T.__dsuSendPatched) return;
+    const orig = T.handleTimerEnd;
+    T.handleTimerEnd = function () {
+      if (jQuery(this).hasClass('sendTimer')) return; // kein Reload für den Abschick-Counter
+      return orig ? orig.apply(this, arguments) : undefined;
+    };
+    T.__dsuSendPatched = true;
+  } catch (e) {
+    console.warn('[ConfirmEnhancer] Timer-Patch fehlgeschlagen', e);
+  }
+}
+
+function serverNowMs() {
+  try {
+    if (typeof Timing !== 'undefined' && typeof Timing.getCurrentServerTime === 'function') {
+      return Timing.getCurrentServerTime();
+    }
+  } catch (_) {}
+  return Date.now();
+}
+
+var autoSendInterval = null;
+var autoSendDone = false;
+
+async function fireAutoSend() {
+  if (autoSendDone || !autoSendEnabled) return;
+  const $btn = $('#troop_confirm_submit');
+  if ($btn.length && $btn.is(':visible') && !$btn.prop('disabled')) {
+    autoSendDone = true;
+    stopAutoSendObserver();
+    console.info('[ConfirmEnhancer] Abschicken um', new Date(serverNowMs()).toLocaleTimeString());
+    try { await signalAutoCloseSent(1800); } catch (_) {}
+    $btn.click();
+    clearTabCountdown();
+  }
+}
+
 function startAutoSendObserver() {
   stopAutoSendObserver();
   const countdownElem = document.getElementById('sendCountdown');
   if (!countdownElem) return;
+  patchTimerEndForSendTimer();
+  autoSendDone = false;
 
+  const sendAtMs = parseInt(countdownElem.getAttribute('data-endtime'), 10) * 1000;
+
+  // 1) Zeitbasiert: unabhängig davon, was der Countdown-Text anzeigt
+  if (Number.isFinite(sendAtMs)) {
+    autoSendInterval = setInterval(() => {
+      if (serverNowMs() >= sendAtMs) fireAutoSend();
+    }, 100);
+  }
+
+  // 2) Zusätzlich wie bisher: Countdown-Text erreicht 0:00:00
   autoSendObserver = new MutationObserver(function () {
     const text = countdownElem.textContent.trim();
-    if (autoSendEnabled && text === "0:00:00") {
-      stopAutoSendObserver();
-      setTimeout(async function () {
-        const $btn = $('#troop_confirm_submit');
-        if ($btn.length && $btn.is(':visible') && !$btn.prop('disabled')) {
-          await signalAutoCloseSent(1800);
-          $btn.click();
-          clearTabCountdown();
-        }
-      }, Math.random() * (600 - 400) + 400);
-    }
+    if (autoSendEnabled && text === "0:00:00") fireAutoSend();
   });
   autoSendObserver.observe(countdownElem, { childList: true, characterData: true, subtree: true });
 }
 
 function stopAutoSendObserver() {
   if (autoSendObserver) { autoSendObserver.disconnect(); autoSendObserver = null; }
+  if (autoSendInterval) { clearInterval(autoSendInterval); autoSendInterval = null; }
 }
 
 function isVisible($el) { return $el.length > 0 && $el.is(':visible'); }

@@ -435,6 +435,9 @@ function serverNowMs() {
 }
 
 var autoSendInterval = null;
+// Klick in der Mitte der Sekunde statt bei .000 – sonst kann der Angriff
+// eine Sekunde zu früh ankommen (Laufzeit wird im Spiel auf Sekunden gerundet angezeigt).
+var SEND_OFFSET_MS = 500;
 var autoSendDone = false;
 
 async function fireAutoSend() {
@@ -462,14 +465,14 @@ function startAutoSendObserver() {
   // 1) Zeitbasiert: unabhängig davon, was der Countdown-Text anzeigt
   if (Number.isFinite(sendAtMs)) {
     autoSendInterval = setInterval(() => {
-      if (serverNowMs() >= sendAtMs) fireAutoSend();
+      if (serverNowMs() >= sendAtMs + SEND_OFFSET_MS) fireAutoSend();
     }, 100);
   }
 
   // 2) Zusätzlich wie bisher: Countdown-Text erreicht 0:00:00
   autoSendObserver = new MutationObserver(function () {
     const text = countdownElem.textContent.trim();
-    if (autoSendEnabled && text === "0:00:00") fireAutoSend();
+    if (autoSendEnabled && text === "0:00:00") setTimeout(fireAutoSend, SEND_OFFSET_MS);
   });
   autoSendObserver.observe(countdownElem, { childList: true, characterData: true, subtree: true });
 }

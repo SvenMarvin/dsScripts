@@ -20,7 +20,10 @@
     const ALWAYS = ['spear', 'sword', 'heavy', 'spy'];
     const TECH = ['spear', 'sword', 'archer', 'heavy'];
 
-    if (game_data.screen !== 'overview_villages' || game_data.mode !== 'incomings') {
+    // game_data.mode ist auf dieser Seite null, deshalb über Tabelle und Adresse erkennen
+    const onIncomings = document.querySelector('#incomings_table')
+        || (game_data.screen === 'overview_villages' && new URLSearchParams(location.search).get('mode') === 'incomings');
+    if (!onIncomings) {
         UI.InfoMessage('Ich öffne deine Angriffe. Klick das Script dort noch einmal an.');
         location.href = game_data.link_base_pure + 'overview_villages&mode=incomings&type=unignored&subtype=attacks';
         return;
